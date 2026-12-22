@@ -1,0 +1,28 @@
+[server]
+host = "0.0.0.0"
+port = 8080
+role = "all"
+body_limit_bytes = 1048576
+request_timeout_secs = 30
+
+[database]
+max_connections = 30
+
+[dispatch]
+offer_ttl_secs = 30
+retry_interval_secs = 10
+search_radius_km = 5.0
+default_rider_capacity = 2
+
+[presence]
+rider_offline_threshold_secs = 60
+
+[rate_limit]
+requests_per_min = 600
+
+[payments]
+timestamp_tolerance_secs = 300
+auto_accept_paid_orders = false
+
+[eval]
+enabled = true
