@@ -1,0 +1,58 @@
+use std::sync::Arc;
+use sqlx::postgres::PgPoolOptions;
+use tokio::sync::broadcast;
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+use dispatchflow::{
+    config::Settings,
+    redis_store::RedisStore,
+    routes::build_router,
+    state::{AppState, Metrics},
+    workers,
+};
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let _ = dotenvy::dotenv();
+
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "dispatchflow=info,tower_http=info".into()),
+        )
+        .with(tracing_subscriber::fmt::layer().json())
+        .init();
+
+    let settings = Arc::new(Settings::from_env());
+
+    let db = PgPoolOptions::new()
+        .max_connections(settings.database_max_connections)
+        .connect(&settings.database_url)
+        .await?;
+
+    sqlx::migrate!("./migrations").run(&db).await?;
+
+    let redis = RedisStore::connect(&settings.redis_url).await?;
+    let (tracking_tx, _) = broadcast::channel(4096);
+
+    let state = AppState {
+        db,
+        redis,
+        settings: settings.clone(),
+        tracking_tx,
+        metrics: Arc::new(Metrics::default()),
+    };
+
+    if settings.server_role.runs_workers() {
+        workers::spawn_all(state.clone());
+    }
+
+    let addr = format!("{}:{}", settings.server_host, settings.server_port);
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!(address = %addr, role = ?settings.server_role, "DispatchFlow listening");
+
+    let app = build_router(state);
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}
