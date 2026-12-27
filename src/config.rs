@@ -8,7 +8,7 @@ pub enum ServerRole {
 }
 
 impl ServerRole {
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "api" => Self::Api,
             "worker" => Self::Worker,
@@ -61,7 +61,7 @@ impl Settings {
                 .or_else(|| env::var("SERVER_PORT").ok())
                 .and_then(|v| v.parse::<u16>().ok())
                 .unwrap_or(8080),
-            server_role: ServerRole::from_str(&env_or("SERVER_ROLE", "all")),
+            server_role: ServerRole::parse(&env_or("SERVER_ROLE", "all")),
             body_limit_bytes: env_parse("BODY_LIMIT_BYTES", 1_048_576),
             request_timeout_secs: env_parse("REQUEST_TIMEOUT_SECS", 30),
             database_url: env_or(

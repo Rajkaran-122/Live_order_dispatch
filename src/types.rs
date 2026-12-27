@@ -20,7 +20,7 @@ impl Role {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s {
             "customer" => Some(Self::Customer),
             "restaurant" => Some(Self::Restaurant),
@@ -58,7 +58,7 @@ impl OrderStatus {
         }
     }
 
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s {
             "PLACED" => Some(Self::Placed),
             "PAID" => Some(Self::Paid),
@@ -75,20 +75,20 @@ impl OrderStatus {
     /// Validates whether `actor_role` can transition `self -> target`.
     /// Enforces PLACED -> ACCEPTED -> READY -> PICKED_UP -> DELIVERED without bypassing lifecycle invariants.
     pub fn can_transition(&self, target: Self, actor_role: Role) -> bool {
-        match (self, target, actor_role) {
-            (Self::Placed, Self::Accepted, Role::Restaurant | Role::Admin) => true,
-            (Self::Accepted, Self::Preparing, Role::Restaurant | Role::Admin) => true,
-            (Self::Preparing, Self::Ready, Role::Restaurant | Role::Admin) => true,
-            (Self::Accepted, Self::Ready, Role::Restaurant | Role::Admin) => true,
-            (Self::Ready, Self::PickedUp, Role::Rider | Role::Admin) => true,
-            (Self::PickedUp, Self::Delivered, Role::Rider | Role::Admin) => true,
-            (
-                Self::Placed | Self::Accepted,
-                Self::Cancelled,
-                Role::Customer | Role::Restaurant | Role::Admin,
-            ) => true,
-            _ => false,
-        }
+        matches!(
+            (self, target, actor_role),
+            (Self::Placed, Self::Accepted, Role::Restaurant | Role::Admin)
+                | (Self::Accepted, Self::Preparing, Role::Restaurant | Role::Admin)
+                | (Self::Preparing, Self::Ready, Role::Restaurant | Role::Admin)
+                | (Self::Accepted, Self::Ready, Role::Restaurant | Role::Admin)
+                | (Self::Ready, Self::PickedUp, Role::Rider | Role::Admin)
+                | (Self::PickedUp, Self::Delivered, Role::Rider | Role::Admin)
+                | (
+                    Self::Placed | Self::Accepted,
+                    Self::Cancelled,
+                    Role::Customer | Role::Restaurant | Role::Admin,
+                )
+        )
     }
 }
 

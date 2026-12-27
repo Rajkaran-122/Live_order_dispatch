@@ -1,3 +1,4 @@
+use anyhow::Context;
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -47,7 +48,9 @@ async fn main() -> anyhow::Result<()> {
 
     sqlx::migrate!("./migrations").run(&db).await?;
 
-    let redis = RedisStore::connect(&settings.redis_url).await?;
+    let redis = RedisStore::connect(settings.redis_url.trim())
+        .await
+        .context("REDIS_URL must be a reachable redis:// or rediss:// connection URL")?;
     let (tracking_tx, _) = broadcast::channel(4096);
 
     let state = AppState {

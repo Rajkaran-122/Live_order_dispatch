@@ -165,7 +165,7 @@ pub async fn dispatch_order(state: &AppState, order_id: Uuid) -> AppResult<bool>
         let cap: i32 = row.get("capacity");
         let dist = dist_map.get(&rid).copied().unwrap_or(5.0);
         let score = score_rider(dist, active + reserved, cap, surge);
-        if best_rider.map_or(true, |(_, best_score)| score < best_score) {
+        if best_rider.is_none_or(|(_, best_score)| score < best_score) {
             best_rider = Some((rid, score));
         }
     }

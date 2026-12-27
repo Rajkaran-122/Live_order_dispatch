@@ -189,7 +189,9 @@ cargo run --release --bin simulator
 
 1. Build and push the container using [`Dockerfile`](Dockerfile).
 2. Deploy with PostgreSQL 16+ and Redis 7+ (e.g., via [`docker-compose.yml`](docker-compose.yml) or Kubernetes).
-3. Optionally scale API and worker processes independently using `SERVER_ROLE=api` and `SERVER_ROLE=worker`.
+3. For Render, create a Blueprint from [`render.yaml`](render.yaml), or connect the web service to PostgreSQL and Key Value in the same region. Use `SERVER_ROLE=all` on one instance so worker events reach the in-process SSE gateway.
+4. Set `DATABASE_URL` to the PostgreSQL internal connection URL and `REDIS_URL` to the Key Value internal connection URL (for example, `redis://red-abc123:6379`). The Blueprint provides these values automatically for new linked services. For an external Redis service, use its Redis TCP/TLS URL (`rediss://`), not an HTTPS REST API URL, instance ID, or CLI command. Do not include surrounding quotation marks or commit real connection strings.
+5. Verify `/health/ready` and `/docs` on the deployed service. If startup fails with `Redis URL did not parse`, check the API service's `REDIS_URL` in the Render Environment settings and redeploy.
 
 ---
 

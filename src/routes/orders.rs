@@ -359,7 +359,7 @@ pub async fn change_status(
     }
 
     let current_status_str: String = row.get("status");
-    let current = OrderStatus::from_str(&current_status_str)
+    let current = OrderStatus::parse(&current_status_str)
         .ok_or_else(|| AppError::Internal("Invalid stored status".to_string()))?;
 
     if !current.can_transition(req.status, user.role) {

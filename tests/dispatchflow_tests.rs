@@ -4,6 +4,7 @@ use dispatchflow::{
         delay::classify_delay,
         eta::{estimate_eta_seconds, plan_route, ActiveDelivery},
         scoring::score_rider,
+        state_machine::validate_transition,
     },
     types::{LatLng, OrderStatus, Role},
 };
@@ -11,11 +12,30 @@ use uuid::Uuid;
 
 #[test]
 fn state_machine_enforces_role_transitions() {
-    assert!(OrderStatus::Paid.can_transition(OrderStatus::Accepted, Role::Restaurant));
-    assert!(!OrderStatus::Paid.can_transition(OrderStatus::Accepted, Role::Customer));
+    assert!(OrderStatus::Placed.can_transition(OrderStatus::Accepted, Role::Restaurant));
+    assert!(!OrderStatus::Placed.can_transition(OrderStatus::Accepted, Role::Customer));
+    assert!(!OrderStatus::Paid.can_transition(OrderStatus::Accepted, Role::Restaurant));
     assert!(OrderStatus::Ready.can_transition(OrderStatus::PickedUp, Role::Rider));
     assert!(!OrderStatus::Ready.can_transition(OrderStatus::Delivered, Role::Rider));
     assert!(OrderStatus::PickedUp.can_transition(OrderStatus::Delivered, Role::Rider));
+}
+
+#[test]
+fn acceptance_requires_successful_payment() {
+    assert!(validate_transition(
+        OrderStatus::Placed,
+        OrderStatus::Accepted,
+        Role::Restaurant,
+        "PENDING",
+    )
+    .is_err());
+    assert!(validate_transition(
+        OrderStatus::Placed,
+        OrderStatus::Accepted,
+        Role::Restaurant,
+        "PAID",
+    )
+    .is_ok());
 }
 
 #[test]

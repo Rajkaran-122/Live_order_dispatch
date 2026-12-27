@@ -148,7 +148,7 @@ pub async fn login(
 
     let user_id: Uuid = row.get("id");
     let role_str: String = row.get("role");
-    let role = Role::from_str(&role_str)
+    let role = Role::parse(&role_str)
         .ok_or_else(|| AppError::Internal("Unknown user role".to_string()))?;
     let email: String = row.get("email");
 
