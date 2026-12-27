@@ -270,7 +270,7 @@ sequenceDiagram
     API->>DB: Read unexpired pending offers
     API-->>Rider: Offer ID and order ID
     Rider->>API: POST offer accept
-    API->>DB: Lock order, offer and rider; validate expiry
+    API->>DB: Lock order, offer and rider, then validate expiry
     API->>DB: Convert reservation to active order and assign rider
     DB-->>API: Commit
     API-->>Rider: Acceptance result
@@ -323,7 +323,7 @@ sequenceDiagram
     Rider->>API: Attempt to accept expired offer
     API->>DB: Check offer status and expiry
     DB-->>API: Offer unavailable
-    API-->>Rider: Rejected; no assignment
+    API-->>Rider: Rejected without assignment
 ```
 
 If the candidate round is exhausted, expired offers may be cleared to allow eligible riders to be retried. Expired offers cannot be accepted.
@@ -387,7 +387,7 @@ sequenceDiagram
         API->>Hub: Publish location_update per order
         Hub-->>Customer: Order-scoped status, location and ETA
     end
-    Note over Hub,Customer: Keepalive every 15 seconds; reconnect loads fresh snapshot
+    Note over Hub,Customer: Keepalive every 15 seconds. Reconnect loads a fresh snapshot
     Note over DB,Redis: Presence sweeper marks riders offline after 60 seconds of silence and removes them from GEO
 ```
 
