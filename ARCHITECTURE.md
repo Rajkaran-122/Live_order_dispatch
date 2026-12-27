@@ -65,17 +65,12 @@ Implemented in `OrderStatus::can_transition` (`src/types.rs`) and `routes::order
 ```mermaid
 stateDiagram-v2
     [*] --> PLACED: POST /api/orders
-    PLACED --> PAID: Admin / Webhook (auto_accept=false)
-    PLACED --> ACCEPTED: Webhook (auto_accept=true)
-    PAID --> ACCEPTED: Restaurant
-    ACCEPTED --> PREPARING: Restaurant
-    PREPARING --> READY: Restaurant (sets next_dispatch_at)
-    ACCEPTED --> READY: Restaurant (sets next_dispatch_at)
-    READY --> PICKED_UP: Rider
-    PICKED_UP --> DELIVERED: Rider (decrements capacity)
-    PLACED --> CANCELLED: Customer / Restaurant
-    PAID --> CANCELLED: Customer / Restaurant
-    ACCEPTED --> CANCELLED: Customer / Restaurant
+    PLACED --> ACCEPTED: Restaurant / admin (payment_status = PAID)
+    ACCEPTED --> READY: Restaurant / admin (sets next_dispatch_at)
+    READY --> PICKED_UP: Assigned rider / admin
+    PICKED_UP --> DELIVERED: Assigned rider / admin (releases active capacity)
+    PLACED --> CANCELLED: Customer / restaurant / admin
+    ACCEPTED --> CANCELLED: Customer / restaurant / admin
     DELIVERED --> [*]
     CANCELLED --> [*]
 ```
@@ -96,19 +91,20 @@ sequenceDiagram
     participant CONS as consumer::run_consumer
     participant RID as Rider
 
-    R->>API: PATCH /api/orders/{id}/status (READY)
+    R->>API: POST /api/orders/{id}/status (READY)
     API->>PG: UPDATE status='READY', next_dispatch_at=NOW()
     RELAY->>PG: SELECT ... FOR UPDATE SKIP LOCKED
     RELAY->>PG: Push next_dispatch_at = NOW() + 10s
     RELAY->>RED: XADD dispatch:stream (order_id)
     CONS->>RED: XREADGROUP dispatch_workers
-    CONS->>PG: Lock order FOR UPDATE SKIP LOCKED
     CONS->>RED: GEOSEARCH riders:geo
+    CONS->>PG: Lock order FOR UPDATE SKIP LOCKED
+    CONS->>PG: Reserve rider capacity atomically
     CONS->>PG: INSERT dispatch_offers (PENDING, 30s TTL)
     CONS->>RED: XACK message_id
-    RID->>API: POST /api/riders/offers/{id}/accept
+    RID->>API: POST /api/riders/{id}/offers/{offerId}/accept
     API->>PG: Lock order -> offer -> rider FOR UPDATE
-    API->>PG: UPDATE riders SET active_orders_count + 1
+    API->>PG: Convert reservation to active order
     API->>PG: UPDATE orders SET rider_id, next_dispatch_at=NULL
 ```
 
@@ -126,11 +122,11 @@ sequenceDiagram
     Note over PG: 30s offer TTL elapses without acceptance
     RELAY->>PG: Lease order (next_dispatch_at <= NOW())
     RELAY->>RED: XADD dispatch:stream (order_id)
-    CONS->>PG: Lock order FOR UPDATE SKIP LOCKED
-    CONS->>PG: UPDATE dispatch_offers SET status='EXPIRED' WHERE expires_at <= NOW()
     CONS->>RED: GEOSEARCH riders:geo
+    CONS->>PG: Lock order FOR UPDATE SKIP LOCKED
+    CONS->>PG: Expire offer and release reservation
     CONS->>PG: Filter riders NOT IN (EXPIRED, DECLINED)
-    CONS->>PG: INSERT new dispatch_offers (PENDING, 30s TTL)
+    CONS->>PG: Reserve new rider slot and insert PENDING offer
 ```
 
 ---
@@ -145,10 +141,12 @@ flowchart TD
     B -- No --> C["401 Unauthorized"]
     B -- Yes --> D{"Timestamp within<br/>tolerance_secs?"}
     D -- No --> C
-    D -- Yes --> E["INSERT INTO payment_events<br/>ON CONFLICT (event_id) DO NOTHING"]
+    D -- Yes --> AM{"Order exists and<br/>amount matches?"}
+    AM -- No --> ERR["404 / 400"]
+    AM -- Yes --> E["INSERT INTO payment_events<br/>ON CONFLICT (event_id) DO NOTHING"]
     E --> F{"Row inserted?"}
     F -- No --> G["200 OK (idempotent_replay: true)"]
-    F -- Yes --> H["UPDATE orders SET payment_status='PAID'<br/>status='ACCEPTED' (if auto_accept)"]
+    F -- Yes --> H["For payment.succeeded:<br/>UPDATE payment_status='PAID'"]
     H --> I["200 OK (processed: true)"]
 ```
 
@@ -180,6 +178,7 @@ erDiagram
         uuid user_id FK
         int capacity
         int active_orders_count
+        int reserved_orders_count
         bool is_online
         timestamptz last_seen_at
     }
@@ -218,9 +217,9 @@ flowchart TB
     classDef svc fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
     classDef db fill:#f3e5f5,stroke:#6a1b9a,color:#4a148c
 
-    LB["HTTP / SSE Clients :8080"] --> APP["DispatchFlow Container<br/>SERVER_ROLE=all (or api / worker)"]:::svc
+    LB["HTTPS / SSE Clients<br/>Render public URL"] --> APP["Single Render web service<br/>SERVER_ROLE=all"]:::svc
     APP --> PG[("PostgreSQL 16<br/>:5432")]:::db
-    APP --> REDIS[("Redis 7<br/>:6379")]:::db
+    APP --> REDIS[("Redis-compatible service<br/>TCP or TLS")]:::db
 ```
 
 ---
@@ -236,6 +235,17 @@ flowchart TD
     B -- Authorized --> D["core::delay::classify_delay"]
     D --> E{"LLM_API_KEY<br/>configured?"}
     E -- Yes --> F["POST LLM_API_URL<br/>with get_order_status tool"]
-    F --> G["Return grounded LLM answer"]
+    F --> G["Return provider answer using authorized context"]
     E -- No --> H["Return deterministic<br/>grounded fallback"]
+    F -- Provider error --> H
 ```
+
+
+## 9. Invariants and operational trade-offs
+
+- The PostgreSQL schema permits the canonical order lifecycle above; payment status is separate from order status. A signed payment does not automatically accept an order.
+- A database partial unique index permits at most one PENDING offer per order. An offer reserves a rider slot, acceptance converts the reservation to an active delivery, and expiration releases it. The database CHECK constraint enforces active orders plus reserved orders at or below capacity.
+- A late acceptance returns a conflict and cannot assign the order. The relay makes unassigned READY orders due again; Redis Streams provide asynchronous work delivery, not exactly-once processing.
+- Location updates write both Redis GEO and the PostgreSQL rider row. Redis supports nearby-candidate lookup while PostgreSQL remains the assignment authority. The presence sweeper excludes riders silent for the configured threshold.
+- The in-process SSE hub is suitable for a single web service. Separate API and worker processes or multiple replicas would require shared event publication to preserve tracking updates. Reconnecting clients receive a fresh snapshot; durable replay is not implemented.
+- Current verification: 9 domain/configuration tests and strict Clippy pass in the [verified CI run](https://github.com/Rajkaran-122/Live_order_dispatch/actions/runs/52102666773). Real dispatch races and the full simulator workload remain unmeasured. See the [README](README.md) for the live endpoint, test workflow, and limitations.
