@@ -1,19 +1,19 @@
 /*
-  DispatchFlow — Tomato Live Design Tokens
+  DispatchFlow — Zomato-Inspired Design Tokens
 */
 :root {
   /* Colour */
-  --paper: #FFF8F5; /* application background */
-  --card: #FFFFFF; /* card background */
-  --ink: #202124; /* primary text */
-  --ink-soft: #6B7280; /* secondary text */
-  --line: #EADFDA; /* border */
-  --canvas: #E23744; /* primary tomato red */
-  --canvas-deep: #C81D2E; /* primary hover */
-  --canvas-wash: #FFF0ED; /* light accent */
+  --paper: #F8F8F8; /* crisp light canvas */
+  --card: #FFFFFF; /* pure white cards */
+  --ink: #1C1C1C; /* Zomato charcoal */
+  --ink-soft: #696969; /* muted slate */
+  --line: #E8E8E8; /* subtle divider */
+  --canvas: #E23744; /* Zomato red */
+  --canvas-deep: #CB202D; /* Zomato deep red hover */
+  --canvas-wash: #FFF0F1; /* soft red tint */
   --turmeric-wash: #FFFBEB;
-  --lane: #238B57; /* success green */
-  --turmeric: #D97706; /* warning amber */
+  --lane: #24963F; /* Zomato green */
+  --turmeric: #D97706; /* amber */
   --alarm: #B91C1C; /* error red */
   --alarm-wash: #FEF2F2;
 
@@ -36,7 +36,7 @@
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-sheet: 18px;
-  --shadow-sheet: 0 1px 2px rgb(32 33 36 / 10%), 0 12px 36px rgb(32 33 36 / 15%);
+  --shadow-sheet: 0 2px 8px rgb(28 28 28 / 8%), 0 12px 32px rgb(28 28 28 / 12%);
   --bar-height: 3.5rem;
   --side-width: 27rem;
 }
