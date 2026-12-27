@@ -78,7 +78,11 @@ impl OrderStatus {
         matches!(
             (self, target, actor_role),
             (Self::Placed, Self::Accepted, Role::Restaurant | Role::Admin)
-                | (Self::Accepted, Self::Preparing, Role::Restaurant | Role::Admin)
+                | (
+                    Self::Accepted,
+                    Self::Preparing,
+                    Role::Restaurant | Role::Admin
+                )
                 | (Self::Preparing, Self::Ready, Role::Restaurant | Role::Admin)
                 | (Self::Accepted, Self::Ready, Role::Restaurant | Role::Admin)
                 | (Self::Ready, Self::PickedUp, Role::Rider | Role::Admin)
