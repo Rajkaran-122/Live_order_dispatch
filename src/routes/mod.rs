@@ -63,6 +63,7 @@ pub struct ApiDoc;
 
 pub fn build_router(state: AppState) -> Router {
     let mut api_router = Router::new()
+        .route("/", get(|| async { axum::response::Redirect::temporary("/docs") }))
         .route("/health/live", get(health::live))
         .route("/health/ready", get(health::ready))
         .route("/metrics", get(health::metrics));

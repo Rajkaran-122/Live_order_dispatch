@@ -25,10 +25,25 @@ async fn main() -> anyhow::Result<()> {
 
     let settings = Arc::new(Settings::from_env());
 
-    let db = PgPoolOptions::new()
-        .max_connections(settings.database_max_connections)
-        .connect(&settings.database_url)
-        .await?;
+    let mut db_opt = None;
+    for attempt in 1..=5 {
+        match PgPoolOptions::new()
+            .max_connections(settings.database_max_connections)
+            .connect(&settings.database_url)
+            .await
+        {
+            Ok(pool) => {
+                db_opt = Some(pool);
+                break;
+            }
+            Err(e) if attempt < 5 => {
+                tracing::warn!(attempt, error = %e, "Postgres not ready, retrying in 2s...");
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let db = db_opt.expect("Postgres pool initialized");
 
     sqlx::migrate!("./migrations").run(&db).await?;
 
@@ -52,7 +67,12 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(address = %addr, role = ?settings.server_role, "DispatchFlow listening");
 
     let app = build_router(state);
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+            tracing::info!("Shutdown signal received, draining connections");
+        })
+        .await?;
 
     Ok(())
 }

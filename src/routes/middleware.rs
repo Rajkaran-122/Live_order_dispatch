@@ -34,14 +34,34 @@ pub async fn rate_limit(
     req: Request<Body>,
     next: Next,
 ) -> Result<Response, AppError> {
-    let key = req
+    let path = req.uri().path();
+    if path == "/"
+        || path.starts_with("/health")
+        || path == "/metrics"
+        || path.starts_with("/docs")
+        || path == "/openapi.json"
+    {
+        return Ok(next.run(req).await);
+    }
+
+    let actor_key = req
         .headers()
-        .get("x-forwarded-for")
+        .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("global");
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .and_then(|tok| crate::auth::decode_token(tok, &state.settings.jwt_secret).ok())
+        .map(|claims| format!("user:{}", claims.sub));
+
+    let key = actor_key.unwrap_or_else(|| {
+        req.headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("global")
+            .to_string()
+    });
 
     let limit = state.settings.rate_limit_requests_per_min;
-    if let Ok((allowed, remaining, retry_after)) = state.redis.check_rate_limit(key, limit, 60).await
+    if let Ok((allowed, remaining, retry_after)) = state.redis.check_rate_limit(&key, limit, 60).await
     {
         if !allowed {
             return Err(AppError::RateLimited {
