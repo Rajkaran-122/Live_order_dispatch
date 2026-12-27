@@ -1,0 +1,42 @@
+/*
+  DispatchFlow — Tomato Live Design Tokens
+*/
+:root {
+  /* Colour */
+  --paper: #FFF8F5; /* application background */
+  --card: #FFFFFF; /* card background */
+  --ink: #202124; /* primary text */
+  --ink-soft: #6B7280; /* secondary text */
+  --line: #EADFDA; /* border */
+  --canvas: #E23744; /* primary tomato red */
+  --canvas-deep: #C81D2E; /* primary hover */
+  --canvas-wash: #FFF0ED; /* light accent */
+  --turmeric-wash: #FFFBEB;
+  --lane: #238B57; /* success green */
+  --turmeric: #D97706; /* warning amber */
+  --alarm: #B91C1C; /* error red */
+  --alarm-wash: #FEF2F2;
+
+  /* Typography */
+  --display: "Inter", "Avenir Next", "Segoe UI", sans-serif;
+  --text: "Inter", "Segoe UI", system-ui, sans-serif;
+  --step--1: 0.84rem;
+  --step-0: 1rem;
+  --step-1: 1.25rem;
+  --step-2: 1.6rem;
+  --step-3: 2.4rem;
+  --step-4: clamp(2.6rem, 6vw, 4.4rem);
+
+  /* Space and shape */
+  --gap-1: 0.375rem;
+  --gap-2: 0.75rem;
+  --gap-3: 1.25rem;
+  --gap-4: 2rem;
+  --gap-5: 3.25rem;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 18px;
+  --shadow-sheet: 0 1px 2px rgb(32 33 36 / 10%), 0 12px 36px rgb(32 33 36 / 15%);
+  --bar-height: 3.5rem;
+  --side-width: 27rem;
+}
