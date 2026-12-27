@@ -10,13 +10,12 @@ pub mod support;
 pub mod tracking;
 
 use axum::{
-    http::{header, HeaderName},
+    http::{header, HeaderName, StatusCode},
     middleware::from_fn_with_state,
     routing::get,
     Json, Router,
 };
 use std::time::Duration;
-use tower::ServiceBuilder;
 use tower_http::{
     catch_panic::CatchPanicLayer,
     cors::{Any, CorsLayer},
@@ -120,9 +119,10 @@ pub fn build_router(state: AppState) -> Router {
         }
     }
 
-    let timed = api_router.layer(TimeoutLayer::new(Duration::from_secs(
-        state.settings.request_timeout_secs,
-    )));
+    let timed = api_router.layer(TimeoutLayer::with_status_code(
+        StatusCode::REQUEST_TIMEOUT,
+        Duration::from_secs(state.settings.request_timeout_secs),
+    ));
 
     let mut router = timed;
     if state.settings.server_role.serves_api() {
@@ -153,15 +153,12 @@ pub fn build_router(state: AppState) -> Router {
             HeaderName::from_static("x-ratelimit-remaining"),
         ]);
 
-    let layers = ServiceBuilder::new()
-        .layer(from_fn_with_state(state.clone(), middleware::observe))
-        .layer(CatchPanicLayer::custom(middleware::on_panic))
-        .layer(cors)
-        .layer(RequestBodyLimitLayer::new(state.settings.body_limit_bytes))
-        .layer(from_fn_with_state(state.clone(), middleware::rate_limit));
-
     router
         .method_not_allowed_fallback(async || AppError::MethodNotAllowed)
-        .layer(layers)
+        .layer(from_fn_with_state(state.clone(), middleware::rate_limit))
+        .layer(RequestBodyLimitLayer::new(state.settings.body_limit_bytes))
+        .layer(cors)
+        .layer(CatchPanicLayer::custom(middleware::on_panic))
+        .layer(from_fn_with_state(state.clone(), middleware::observe))
         .with_state(state)
 }

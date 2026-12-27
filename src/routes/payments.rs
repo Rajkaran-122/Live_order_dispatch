@@ -38,6 +38,7 @@ pub struct PaymentWebhookResponse {
 #[utoipa::path(
     post,
     path = "/api/payments/webhook",
+    request_body = PaymentWebhookPayload,
     responses((status = 200, body = PaymentWebhookResponse))
 )]
 pub async fn webhook(
