@@ -24,17 +24,23 @@ pub fn classify_delay(
         "PLACED" if stage_mins >= 5 => DelayClassification {
             category: "PAYMENT_PENDING".to_string(),
             severity: "medium".to_string(),
-            explanation: format!("Order has been awaiting payment confirmation for {stage_mins} minutes."),
+            explanation: format!(
+                "Order has been awaiting payment confirmation for {stage_mins} minutes."
+            ),
         },
         "ACCEPTED" | "PREPARING" if stage_mins >= 20 => DelayClassification {
             category: "KITCHEN_DELAY".to_string(),
             severity: "high".to_string(),
-            explanation: format!("Restaurant has been preparing this order for {stage_mins} minutes."),
+            explanation: format!(
+                "Restaurant has been preparing this order for {stage_mins} minutes."
+            ),
         },
         "READY" if !has_rider && stage_mins >= 5 => DelayClassification {
             category: "RIDER_SHORTAGE".to_string(),
             severity: "high".to_string(),
-            explanation: format!("Order is ready for pickup but no rider has accepted after {stage_mins} minutes."),
+            explanation: format!(
+                "Order is ready for pickup but no rider has accepted after {stage_mins} minutes."
+            ),
         },
         "PICKED_UP" if age_mins >= 45 => DelayClassification {
             category: "TRANSIT_DELAY".to_string(),

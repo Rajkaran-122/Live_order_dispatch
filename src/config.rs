@@ -70,7 +70,10 @@ impl Settings {
             ),
             database_max_connections: env_parse("DATABASE_MAX_CONNECTIONS", 30),
             redis_url: env_or("REDIS_URL", "redis://localhost:6379"),
-            jwt_secret: env_or("JWT_SECRET", "change-me-in-production-use-at-least-32-chars"),
+            jwt_secret: env_or(
+                "JWT_SECRET",
+                "change-me-in-production-use-at-least-32-chars",
+            ),
             jwt_expiry_secs: env_parse("JWT_EXPIRY_SECS", 86400),
             payment_webhook_secret: env_or("PAYMENT_WEBHOOK_SECRET", "whsec_aiopen_r2_test"),
             payment_timestamp_tolerance_secs: env_parse("PAYMENT_TIMESTAMP_TOLERANCE_SECS", 300),
@@ -80,7 +83,9 @@ impl Settings {
             rider_offline_threshold_secs: env_parse("RIDER_OFFLINE_THRESHOLD_SECS", 60),
             default_rider_capacity: env_parse("DEFAULT_RIDER_CAPACITY", 2),
             rate_limit_requests_per_min: env_parse("RATE_LIMIT_REQUESTS_PER_MIN", 600),
-            llm_api_key: env::var("LLM_API_KEY").ok().filter(|s| !s.trim().is_empty()),
+            llm_api_key: env::var("LLM_API_KEY")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
             llm_api_url: env_or("LLM_API_URL", "https://api.openai.com/v1/chat/completions"),
             llm_model: env_or("LLM_MODEL", "gpt-4o-mini"),
             eval_enabled: env_parse("EVAL_ENABLED", true),

@@ -1,10 +1,10 @@
-use std::{convert::Infallible, time::Duration};
 use axum::{
     extract::{Path, State},
     response::sse::{Event, KeepAlive, Sse},
 };
 use futures::stream::Stream;
 use sqlx::Row;
+use std::{convert::Infallible, time::Duration};
 use uuid::Uuid;
 
 use crate::{

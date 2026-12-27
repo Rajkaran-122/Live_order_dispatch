@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use sqlx::postgres::PgPoolOptions;
+use std::sync::Arc;
 use tokio::sync::broadcast;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 

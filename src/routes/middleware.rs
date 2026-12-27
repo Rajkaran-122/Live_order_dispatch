@@ -10,11 +10,7 @@ use uuid::Uuid;
 
 use crate::{error::AppError, state::AppState};
 
-pub async fn observe(
-    State(state): State<AppState>,
-    req: Request<Body>,
-    next: Next,
-) -> Response {
+pub async fn observe(State(state): State<AppState>, req: Request<Body>, next: Next) -> Response {
     state.metrics.inc_requests();
     let req_id = Uuid::new_v4().to_string();
     let method = req.method().clone();
@@ -61,7 +57,8 @@ pub async fn rate_limit(
     });
 
     let limit = state.settings.rate_limit_requests_per_min;
-    if let Ok((allowed, remaining, retry_after)) = state.redis.check_rate_limit(&key, limit, 60).await
+    if let Ok((allowed, remaining, retry_after)) =
+        state.redis.check_rate_limit(&key, limit, 60).await
     {
         if !allowed {
             return Err(AppError::RateLimited {

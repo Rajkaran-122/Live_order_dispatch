@@ -142,10 +142,12 @@ pub async fn answer_support_query(
 async fn resolve_latest_order_id(state: &AppState, user: &AuthUser) -> AppResult<Option<Uuid>> {
     let row = match user.role {
         Role::Customer => {
-            sqlx::query("SELECT id FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1")
-                .bind(user.user_id)
-                .fetch_optional(&state.db)
-                .await?
+            sqlx::query(
+                "SELECT id FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(user.user_id)
+            .fetch_optional(&state.db)
+            .await?
         }
         _ => None,
     };
@@ -292,7 +294,12 @@ async fn call_llm_with_tools(
                 .await?
                 .json()
                 .await?;
-            if let Some(text) = final_resp.choices.into_iter().next().and_then(|c| c.message.content) {
+            if let Some(text) = final_resp
+                .choices
+                .into_iter()
+                .next()
+                .and_then(|c| c.message.content)
+            {
                 return Ok(text);
             }
         }

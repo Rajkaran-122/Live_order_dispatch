@@ -1,13 +1,13 @@
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-    time::{Duration, Instant},
-};
 use hmac::{Hmac, Mac};
 use rand::Rng;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -160,14 +160,20 @@ async fn main() -> anyhow::Result<()> {
 
                                     // Transition PICKED_UP -> DELIVERED and release capacity
                                     let _ = c
-                                        .post(format!("{base}/api/orders/{}/status", offer.order_id))
+                                        .post(format!(
+                                            "{base}/api/orders/{}/status",
+                                            offer.order_id
+                                        ))
                                         .bearer_auth(&rider.token)
                                         .json(&serde_json::json!({ "status": "PICKED_UP" }))
                                         .send()
                                         .await;
 
                                     let del_resp = c
-                                        .post(format!("{base}/api/orders/{}/status", offer.order_id))
+                                        .post(format!(
+                                            "{base}/api/orders/{}/status",
+                                            offer.order_id
+                                        ))
                                         .bearer_auth(&rider.token)
                                         .json(&serde_json::json!({ "status": "DELIVERED" }))
                                         .send()

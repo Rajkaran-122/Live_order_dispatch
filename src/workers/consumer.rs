@@ -10,7 +10,11 @@ pub async fn run_consumer(state: AppState) {
     }
 
     loop {
-        match state.redis.read_dispatch_group(&consumer_name, 10, 1000).await {
+        match state
+            .redis
+            .read_dispatch_group(&consumer_name, 10, 1000)
+            .await
+        {
             Ok(items) => {
                 for (msg_id, order_id) in items {
                     if let Err(e) = dispatch::dispatch_order(&state, order_id).await {

@@ -212,7 +212,9 @@ async fn handle_list_offers(
             .ok_or_else(|| AppError::NotFound("Rider not found".to_string()))?;
         let actual_id: Uuid = rider_row.get("id");
         if actual_id != exp {
-            return Err(AppError::Forbidden("Cannot view another rider's offers".to_string()));
+            return Err(AppError::Forbidden(
+                "Cannot view another rider's offers".to_string(),
+            ));
         }
     }
 
@@ -283,7 +285,9 @@ pub async fn accept_offer_by_id(
         .ok_or_else(|| AppError::NotFound("Rider not found".to_string()))?;
     let actual_id: Uuid = rider_row.get("id");
     if actual_id != rider_id {
-        return Err(AppError::Forbidden("Cannot accept offer for another rider".to_string()));
+        return Err(AppError::Forbidden(
+            "Cannot accept offer for another rider".to_string(),
+        ));
     }
     let order_id = dispatch::accept_offer(&state, offer_id, user.user_id).await?;
     Ok(Json(AcceptOfferResponse {

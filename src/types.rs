@@ -82,7 +82,11 @@ impl OrderStatus {
             (Self::Accepted, Self::Ready, Role::Restaurant | Role::Admin) => true,
             (Self::Ready, Self::PickedUp, Role::Rider | Role::Admin) => true,
             (Self::PickedUp, Self::Delivered, Role::Rider | Role::Admin) => true,
-            (Self::Placed | Self::Accepted, Self::Cancelled, Role::Customer | Role::Restaurant | Role::Admin) => true,
+            (
+                Self::Placed | Self::Accepted,
+                Self::Cancelled,
+                Role::Customer | Role::Restaurant | Role::Admin,
+            ) => true,
             _ => false,
         }
     }
@@ -151,8 +155,7 @@ impl LatLng {
         let d_lng = (other.lng - self.lng).to_radians();
         let lat1 = self.lat.to_radians();
         let lat2 = other.lat.to_radians();
-        let a = (d_lat / 2.0).sin().powi(2)
-            + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin().powi(2);
+        let a = (d_lat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (d_lng / 2.0).sin().powi(2);
         let c = 2.0 * a.sqrt().atan2((1.0 - a).sqrt());
         R * c
     }

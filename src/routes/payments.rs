@@ -61,14 +61,17 @@ pub async fn webhook(
         }
     }
 
-    let timestamp = timestamp_opt
-        .ok_or_else(|| AppError::Unauthorized("Missing or invalid t= in X-Signature".to_string()))?;
-    let sig_hex = v1_opt
-        .ok_or_else(|| AppError::Unauthorized("Missing v1= in X-Signature".to_string()))?;
+    let timestamp = timestamp_opt.ok_or_else(|| {
+        AppError::Unauthorized("Missing or invalid t= in X-Signature".to_string())
+    })?;
+    let sig_hex =
+        v1_opt.ok_or_else(|| AppError::Unauthorized("Missing v1= in X-Signature".to_string()))?;
 
     let now_ts = Utc::now().timestamp();
     if (now_ts - timestamp).abs() > state.settings.payment_timestamp_tolerance_secs {
-        return Err(AppError::Unauthorized("Stale webhook timestamp".to_string()));
+        return Err(AppError::Unauthorized(
+            "Stale webhook timestamp".to_string(),
+        ));
     }
 
     let provided_mac = hex::decode(sig_hex)
@@ -81,7 +84,9 @@ pub async fn webhook(
     let expected_mac = mac.finalize().into_bytes();
 
     if provided_mac.ct_eq(&expected_mac[..]).unwrap_u8() != 1 {
-        return Err(AppError::Unauthorized("Invalid webhook signature".to_string()));
+        return Err(AppError::Unauthorized(
+            "Invalid webhook signature".to_string(),
+        ));
     }
 
     let payload: PaymentWebhookPayload = serde_json::from_slice(&body)
@@ -89,13 +94,11 @@ pub async fn webhook(
 
     let mut tx = state.db.begin().await?;
 
-    let order_row = sqlx::query(
-        "SELECT total_amount_cents FROM orders WHERE id = $1 FOR UPDATE",
-    )
-    .bind(payload.data.order_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| AppError::NotFound("Order not found".to_string()))?;
+    let order_row = sqlx::query("SELECT total_amount_cents FROM orders WHERE id = $1 FOR UPDATE")
+        .bind(payload.data.order_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Order not found".to_string()))?;
 
     let expected_amount: i64 = order_row.get("total_amount_cents");
     if payload.data.amount != expected_amount {

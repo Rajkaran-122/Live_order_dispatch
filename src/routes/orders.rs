@@ -70,14 +70,18 @@ pub async fn create(
     user.require_role(&[Role::Customer, Role::Admin])?;
 
     if req.items.is_empty() {
-        return Err(AppError::Validation("Order must contain at least one item".to_string()));
+        return Err(AppError::Validation(
+            "Order must contain at least one item".to_string(),
+        ));
     }
     let delivery = LatLng {
         lat: req.delivery_lat,
         lng: req.delivery_lng,
     };
     if !delivery.is_valid() {
-        return Err(AppError::Validation("Invalid delivery coordinates".to_string()));
+        return Err(AppError::Validation(
+            "Invalid delivery coordinates".to_string(),
+        ));
     }
 
     let total_cents: i64 = req
@@ -86,7 +90,9 @@ pub async fn create(
         .map(|i| i.price_cents * i.quantity as i64)
         .sum();
     if total_cents <= 0 {
-        return Err(AppError::Validation("Total amount must be positive".to_string()));
+        return Err(AppError::Validation(
+            "Total amount must be positive".to_string(),
+        ));
     }
 
     let idempotency_key = headers
@@ -134,7 +140,11 @@ pub async fn create(
 
         if let Some(row) = inserted {
             state.metrics.inc_orders();
-            return Ok((StatusCode::CREATED, HeaderMap::new(), Json(row_to_order(&row))));
+            return Ok((
+                StatusCode::CREATED,
+                HeaderMap::new(),
+                Json(row_to_order(&row)),
+            ));
         }
 
         let existing = sqlx::query(
@@ -184,7 +194,11 @@ pub async fn create(
     .await?;
 
     state.metrics.inc_orders();
-    Ok((StatusCode::CREATED, HeaderMap::new(), Json(row_to_order(&row))))
+    Ok((
+        StatusCode::CREATED,
+        HeaderMap::new(),
+        Json(row_to_order(&row)),
+    ))
 }
 
 #[utoipa::path(
@@ -192,7 +206,10 @@ pub async fn create(
     path = "/api/orders",
     responses((status = 200, body = Vec<OrderResponse>))
 )]
-pub async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<OrderResponse>>> {
+pub async fn list(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> AppResult<Json<Vec<OrderResponse>>> {
     let rows = match user.role {
         Role::Admin => {
             sqlx::query(
@@ -287,7 +304,9 @@ pub async fn get(
         Role::Rider => rider_user_id == Some(user.user_id),
     };
     if !authorized {
-        return Err(AppError::Forbidden("Not authorized to view this order".to_string()));
+        return Err(AppError::Forbidden(
+            "Not authorized to view this order".to_string(),
+        ));
     }
     Ok(Json(order))
 }
@@ -334,7 +353,9 @@ pub async fn change_status(
         Role::Rider => rider_user_id == Some(user.user_id),
     };
     if !authorized {
-        return Err(AppError::Forbidden("Not authorized to modify this order".to_string()));
+        return Err(AppError::Forbidden(
+            "Not authorized to modify this order".to_string(),
+        ));
     }
 
     let current_status_str: String = row.get("status");
@@ -445,8 +466,12 @@ pub async fn route(
     .ok_or_else(|| AppError::NotFound("Order not found".to_string()))?;
 
     let start = LatLng {
-        lat: row.get::<Option<f64>, _>("rider_lat").unwrap_or_else(|| row.get("rest_lat")),
-        lng: row.get::<Option<f64>, _>("rider_lng").unwrap_or_else(|| row.get("rest_lng")),
+        lat: row
+            .get::<Option<f64>, _>("rider_lat")
+            .unwrap_or_else(|| row.get("rest_lat")),
+        lng: row
+            .get::<Option<f64>, _>("rider_lng")
+            .unwrap_or_else(|| row.get("rest_lng")),
     };
     let status: String = row.get("status");
     let deliveries = vec![ActiveDelivery {
@@ -470,7 +495,9 @@ pub async fn route(
     path = "/api/restaurants",
     responses((status = 200, body = Vec<RestaurantResponse>))
 )]
-pub async fn list_restaurants(State(state): State<AppState>) -> AppResult<Json<Vec<RestaurantResponse>>> {
+pub async fn list_restaurants(
+    State(state): State<AppState>,
+) -> AppResult<Json<Vec<RestaurantResponse>>> {
     let rows = sqlx::query("SELECT id, name, lat, lng, is_open FROM restaurants ORDER BY name ASC")
         .fetch_all(&state.db)
         .await?;

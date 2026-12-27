@@ -96,5 +96,7 @@ pub async fn surge(
     .execute(&state.db)
     .await?;
 
-    Ok(Json(serde_json::json!({ "surge_multiplier": req.multiplier })))
+    Ok(Json(
+        serde_json::json!({ "surge_multiplier": req.multiplier }),
+    ))
 }

@@ -1,5 +1,5 @@
-use std::time::Duration;
 use sqlx::Row;
+use std::time::Duration;
 use uuid::Uuid;
 
 use crate::state::AppState;

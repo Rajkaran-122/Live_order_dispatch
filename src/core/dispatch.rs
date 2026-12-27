@@ -55,12 +55,11 @@ pub async fn dispatch_order(state: &AppState, order_id: Uuid) -> AppResult<bool>
     // 3. Open transaction with consistent lock ordering: orders -> dispatch_offers -> riders
     let mut tx = state.db.begin().await?;
 
-    let order_row = sqlx::query(
-        "SELECT status, rider_id FROM orders WHERE id = $1 FOR UPDATE SKIP LOCKED",
-    )
-    .bind(order_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let order_row =
+        sqlx::query("SELECT status, rider_id FROM orders WHERE id = $1 FOR UPDATE SKIP LOCKED")
+            .bind(order_id)
+            .fetch_optional(&mut *tx)
+            .await?;
 
     let Some(order) = order_row else {
         tx.rollback().await?;
@@ -102,12 +101,11 @@ pub async fn dispatch_order(state: &AppState, order_id: Uuid) -> AppResult<bool>
         state.metrics.inc_expiries();
     }
 
-    let active_offer = sqlx::query(
-        "SELECT id FROM dispatch_offers WHERE order_id = $1 AND status = 'PENDING'",
-    )
-    .bind(order_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let active_offer =
+        sqlx::query("SELECT id FROM dispatch_offers WHERE order_id = $1 AND status = 'PENDING'")
+            .bind(order_id)
+            .fetch_optional(&mut *tx)
+            .await?;
 
     if active_offer.is_some() {
         tx.commit().await?;
@@ -140,12 +138,10 @@ pub async fn dispatch_order(state: &AppState, order_id: Uuid) -> AppResult<bool>
 
     // Reset candidate round if all nearby riders have been tried
     if eligible.is_empty() {
-        sqlx::query(
-            "DELETE FROM dispatch_offers WHERE order_id = $1 AND status = 'EXPIRED'",
-        )
-        .bind(order_id)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("DELETE FROM dispatch_offers WHERE order_id = $1 AND status = 'EXPIRED'")
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
 
         eligible = sqlx::query(
             r#"
@@ -220,7 +216,11 @@ pub async fn dispatch_order(state: &AppState, order_id: Uuid) -> AppResult<bool>
 
 /// Atomically accepts a PENDING dispatch offer for `rider_user_id`.
 /// Enforces consistent lock ordering: orders -> dispatch_offers -> riders.
-pub async fn accept_offer(state: &AppState, offer_id: Uuid, rider_user_id: Uuid) -> AppResult<Uuid> {
+pub async fn accept_offer(
+    state: &AppState,
+    offer_id: Uuid,
+    rider_user_id: Uuid,
+) -> AppResult<Uuid> {
     let mut tx = state.db.begin().await?;
 
     let meta = sqlx::query(
@@ -249,7 +249,9 @@ pub async fn accept_offer(state: &AppState, offer_id: Uuid, rider_user_id: Uuid)
     let order_status: String = order_row.get("status");
     let existing_rider: Option<Uuid> = order_row.get("rider_id");
     if order_status != "READY" || existing_rider.is_some() {
-        return Err(AppError::Conflict("Order is already assigned or no longer ready".to_string()));
+        return Err(AppError::Conflict(
+            "Order is already assigned or no longer ready".to_string(),
+        ));
     }
 
     // 2. Lock offer and recheck expiration using PostgreSQL clock
@@ -266,10 +268,12 @@ pub async fn accept_offer(state: &AppState, offer_id: Uuid, rider_user_id: Uuid)
         return Err(AppError::Conflict(format!("Offer is {offer_status}")));
     }
     if is_expired {
-        sqlx::query("UPDATE dispatch_offers SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1")
-            .bind(offer_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "UPDATE dispatch_offers SET status = 'EXPIRED', updated_at = NOW() WHERE id = $1",
+        )
+        .bind(offer_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "UPDATE riders SET reserved_orders_count = GREATEST(0, reserved_orders_count - 1) WHERE id = $1",
         )
@@ -302,12 +306,10 @@ pub async fn accept_offer(state: &AppState, offer_id: Uuid, rider_user_id: Uuid)
         ));
     };
 
-    sqlx::query(
-        "UPDATE dispatch_offers SET status = 'ACCEPTED', updated_at = NOW() WHERE id = $1",
-    )
-    .bind(offer_id)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE dispatch_offers SET status = 'ACCEPTED', updated_at = NOW() WHERE id = $1")
+        .bind(offer_id)
+        .execute(&mut *tx)
+        .await?;
 
     sqlx::query(
         "UPDATE orders SET rider_id = $1, next_dispatch_at = NULL, updated_at = NOW() WHERE id = $2",

@@ -20,23 +20,40 @@ fn state_machine_enforces_role_transitions() {
 
 #[test]
 fn eta_and_two_order_batching_produce_valid_route() {
-    let start = LatLng { lat: 12.9716, lng: 77.5946 };
+    let start = LatLng {
+        lat: 12.9716,
+        lng: 77.5946,
+    };
     let d1 = ActiveDelivery {
         order_id: Uuid::new_v4(),
-        restaurant: LatLng { lat: 12.9750, lng: 77.5980 },
-        dropoff: LatLng { lat: 12.9800, lng: 77.6050 },
+        restaurant: LatLng {
+            lat: 12.9750,
+            lng: 77.5980,
+        },
+        dropoff: LatLng {
+            lat: 12.9800,
+            lng: 77.6050,
+        },
         picked_up: false,
     };
     let d2 = ActiveDelivery {
         order_id: Uuid::new_v4(),
-        restaurant: LatLng { lat: 12.9730, lng: 77.5960 },
-        dropoff: LatLng { lat: 12.9820, lng: 77.6080 },
+        restaurant: LatLng {
+            lat: 12.9730,
+            lng: 77.5960,
+        },
+        dropoff: LatLng {
+            lat: 12.9820,
+            lng: 77.6080,
+        },
         picked_up: false,
     };
 
     let stops = plan_route(start, &[d1.clone(), d2]);
     assert_eq!(stops.len(), 4);
-    assert!(stops.windows(2).all(|w| w[0].eta_seconds <= w[1].eta_seconds));
+    assert!(stops
+        .windows(2)
+        .all(|w| w[0].eta_seconds <= w[1].eta_seconds));
     assert!(estimate_eta_seconds(start, d1.dropoff) >= 30);
 }
 
@@ -53,9 +70,21 @@ fn surge_relaxes_batching_penalty() {
 #[test]
 fn delay_classifier_identifies_bottlenecks() {
     let now = Utc::now();
-    let kitchen = classify_delay("PREPARING", false, now - Duration::minutes(25), now - Duration::minutes(22), now);
+    let kitchen = classify_delay(
+        "PREPARING",
+        false,
+        now - Duration::minutes(25),
+        now - Duration::minutes(22),
+        now,
+    );
     assert_eq!(kitchen.category, "KITCHEN_DELAY");
 
-    let shortage = classify_delay("READY", false, now - Duration::minutes(15), now - Duration::minutes(7), now);
+    let shortage = classify_delay(
+        "READY",
+        false,
+        now - Duration::minutes(15),
+        now - Duration::minutes(7),
+        now,
+    );
     assert_eq!(shortage.category, "RIDER_SHORTAGE");
 }

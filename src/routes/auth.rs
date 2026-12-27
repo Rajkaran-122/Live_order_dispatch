@@ -95,15 +95,13 @@ pub async fn register(
             .execute(&mut *tx)
             .await?;
     } else if req.role == Role::Restaurant {
-        sqlx::query(
-            "INSERT INTO restaurants (owner_id, name, lat, lng) VALUES ($1, $2, $3, $4)",
-        )
-        .bind(user_id)
-        .bind(format!("{}'s Kitchen", req.full_name.trim()))
-        .bind(12.9716)
-        .bind(77.5946)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("INSERT INTO restaurants (owner_id, name, lat, lng) VALUES ($1, $2, $3, $4)")
+            .bind(user_id)
+            .bind(format!("{}'s Kitchen", req.full_name.trim()))
+            .bind(12.9716)
+            .bind(77.5946)
+            .execute(&mut *tx)
+            .await?;
     }
 
     tx.commit().await?;

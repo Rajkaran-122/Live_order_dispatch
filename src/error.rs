@@ -102,7 +102,8 @@ impl IntoResponse for AppError {
         let mut resp = (status, body).into_response();
         if let Self::RateLimited { retry_after_secs } = self {
             if let Ok(val) = retry_after_secs.to_string().parse() {
-                resp.headers_mut().insert(axum::http::header::RETRY_AFTER, val);
+                resp.headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, val);
             }
         }
         resp

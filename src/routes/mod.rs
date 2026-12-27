@@ -9,13 +9,13 @@ pub mod riders;
 pub mod support;
 pub mod tracking;
 
-use std::time::Duration;
 use axum::{
     http::{header, HeaderName},
     middleware::from_fn_with_state,
     routing::get,
     Json, Router,
 };
+use std::time::Duration;
 use tower::ServiceBuilder;
 use tower_http::{
     catch_panic::CatchPanicLayer,
@@ -63,7 +63,10 @@ pub struct ApiDoc;
 
 pub fn build_router(state: AppState) -> Router {
     let mut api_router = Router::new()
-        .route("/", get(|| async { axum::response::Redirect::temporary("/docs") }))
+        .route(
+            "/",
+            get(|| async { axum::response::Redirect::temporary("/docs") }),
+        )
         .route("/health/live", get(health::live))
         .route("/health/ready", get(health::ready))
         .route("/metrics", get(health::metrics));
@@ -93,10 +96,7 @@ pub fn build_router(state: AppState) -> Router {
                 "/api/riders/location",
                 axum::routing::post(riders::report_location),
             )
-            .route(
-                "/api/riders/{id}/offers",
-                get(riders::list_offers_by_id),
-            )
+            .route("/api/riders/{id}/offers", get(riders::list_offers_by_id))
             .route("/api/riders/offers", get(riders::list_offers))
             .route(
                 "/api/riders/{id}/offers/{offerId}/accept",
@@ -115,10 +115,8 @@ pub fn build_router(state: AppState) -> Router {
             .route("/api/admin/surge", axum::routing::post(admin::surge));
 
         if state.settings.eval_enabled {
-            api_router = api_router.route(
-                "/api/eval/actors",
-                axum::routing::post(eval::create_actors),
-            );
+            api_router =
+                api_router.route("/api/eval/actors", axum::routing::post(eval::create_actors));
         }
     }
 
