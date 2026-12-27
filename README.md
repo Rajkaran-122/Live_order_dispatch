@@ -80,6 +80,365 @@ stateDiagram-v2
 
 Payment status is separate from order status. A successful signed payment changes `payment_status` from `PENDING` to `PAID`; the restaurant can then accept the order. Amounts are integer minor currency units. The lifecycle above is the canonical database-supported path.
 
+### Data flow diagram — Level 0 (context)
+
+This view shows the system boundary, external actors and the information exchanged with the backend.
+
+```mermaid
+flowchart LR
+    C["Customer"]
+    R["Restaurant"]
+    D["Rider"]
+    A["Admin"]
+    P["Mock payment provider"]
+    L["Optional LLM provider"]
+    S(("0. DispatchFlow backend"))
+    C -->|"Orders, tracking subscription, support question"| S
+    S -->|"Order details, live ETA, support answer"| C
+    R -->|"Accept and mark orders ready"| S
+    S -->|"Order information"| R
+    D -->|"Location pings, offer acceptance, delivery status"| S
+    S -->|"Pending offers and assignment result"| D
+    A -->|"Authorized operations"| S
+    S -->|"Order and operational information"| A
+    P -->|"Signed payment event"| S
+    S -->|"Processing acknowledgement"| P
+    S -->|"Authorized order context and tool definition"| L
+    L -->|"Tool request or support response"| S
+```
+
+### Data flow diagram — Level 1 (internal processes)
+
+PostgreSQL is the transactional source of truth. Redis provides the spatial index and asynchronous dispatch queue; the SSE hub delivers transient updates.
+
+```mermaid
+flowchart TB
+    C["Customer"]
+    R["Restaurant / Admin"]
+    D["Rider"]
+    P["Payment provider"]
+    L["Optional LLM"]
+    subgraph SYSTEM["DispatchFlow"]
+        AUTH(("1.0 Authentication and authorization"))
+        ORD(("2.0 Order management"))
+        PAY(("3.0 Payment verification"))
+        LOC(("4.0 Location and presence"))
+        DSP(("5.0 Dispatch and assignment"))
+        TRACK(("6.0 Tracking and ETA"))
+        SUP(("7.0 Support and delay classification"))
+        PG[("D1 PostgreSQL")]
+        GEO[("D2 Redis GEO and heartbeat")]
+        Q[("D3 Redis dispatch stream")]
+        HUB[("D4 In-process event broadcast")]
+    end
+    C -->|"JWT and requests"| AUTH
+    R -->|"JWT and requests"| AUTH
+    D -->|"JWT and requests"| AUTH
+    AUTH <-->|"User identity and roles"| PG
+    AUTH --> ORD
+    AUTH --> LOC
+    AUTH --> DSP
+    AUTH --> TRACK
+    AUTH --> SUP
+    P -->|"Signature and payment payload"| PAY
+    PAY <-->|"Payment events and order payment state"| PG
+    ORD <-->|"Orders, lifecycle, idempotency"| PG
+    ORD -->|"Status changes"| HUB
+    LOC -->|"Coordinates and presence"| PG
+    LOC -->|"GEOADD, heartbeat, removal"| GEO
+    LOC -->|"Location and ETA updates"| HUB
+    PG -->|"Due READY orders"| DSP
+    DSP -->|"Relay enqueues"| Q
+    Q -->|"Consumer receives"| DSP
+    GEO -->|"Nearby candidates"| DSP
+    DSP -->|"Offers, capacity, assignment"| PG
+    DSP -->|"Assignment event"| HUB
+    DSP -->|"Pending offers"| D
+    TRACK <-->|"Authorized order snapshot"| PG
+    HUB -->|"Order-specific events"| TRACK
+    TRACK -->|"SSE stream"| C
+    SUP <-->|"Authorized order facts"| PG
+    SUP <-->|"Tool context and answer"| L
+    SUP -->|"Answer and delay reason"| C
+```
+
+### Database entity-relationship diagram (ERD)
+
+The relationships and selected columns below match the [initial PostgreSQL migration](migrations/001_initial_schema.sql). An order may have no assigned rider until offer acceptance.
+
+```mermaid
+erDiagram
+    USERS ||--o| RIDERS : "has profile"
+    USERS ||--o{ RESTAURANTS : owns
+    USERS ||--o{ ORDERS : places
+    RESTAURANTS ||--o{ ORDERS : receives
+    RIDERS o|--o{ ORDERS : delivers
+    ORDERS ||--o{ DISPATCH_OFFERS : generates
+    RIDERS ||--o{ DISPATCH_OFFERS : receives
+    ORDERS ||--o{ PAYMENT_EVENTS : records
+    ORDERS ||--o{ ORDER_EVENTS : audits
+    USERS o|--o{ ORDER_EVENTS : performs
+
+    USERS {
+        uuid id PK
+        text email UK
+        text role
+    }
+    RESTAURANTS {
+        uuid id PK
+        uuid owner_id FK
+        text name
+        double lat
+        double lng
+    }
+    RIDERS {
+        uuid id PK
+        uuid user_id FK, UK
+        int capacity
+        int active_orders_count
+        int reserved_orders_count
+        boolean is_online
+        timestamptz last_seen_at
+    }
+    ORDERS {
+        uuid id PK
+        uuid customer_id FK
+        uuid restaurant_id FK
+        uuid rider_id FK
+        text status
+        text payment_status
+        bigint total_amount_cents
+        text idempotency_key
+        text idempotency_payload_hash
+        timestamptz next_dispatch_at
+    }
+    DISPATCH_OFFERS {
+        uuid id PK
+        uuid order_id FK
+        uuid rider_id FK
+        text status
+        double score
+        timestamptz expires_at
+    }
+    PAYMENT_EVENTS {
+        uuid id PK
+        text event_id UK
+        uuid order_id FK
+        text event_type
+        bigint amount_cents
+    }
+    ORDER_EVENTS {
+        uuid id PK
+        uuid order_id FK
+        uuid actor_id FK
+        text from_status
+        text to_status
+        timestamptz created_at
+    }
+```
+
+### Asynchronous dispatch — sequence diagram
+
+The HTTP request never performs rider selection. The relay and consumer run independently of the order API.
+
+```mermaid
+sequenceDiagram
+    participant Rest as Restaurant
+    participant API as Axum API
+    participant DB as PostgreSQL
+    participant Relay as Dispatch relay
+    participant Redis as Redis
+    participant Worker as Dispatch consumer
+    participant Rider
+    Rest->>API: POST order status READY
+    API->>DB: Persist READY and next_dispatch_at
+    DB-->>API: Commit
+    API-->>Rest: Success
+    loop Background polling
+        Relay->>DB: Claim due orders using SKIP LOCKED
+        Relay->>DB: Schedule retry lease
+        Relay->>Redis: XADD order_id
+    end
+    Worker->>Redis: XREADGROUP and GEOSEARCH
+    Redis-->>Worker: Nearby candidates
+    Worker->>DB: Lock order, verify READY and unassigned
+    Worker->>DB: Filter riders and score available candidates
+    Worker->>DB: Reserve capacity and insert PENDING offer
+    DB-->>Worker: Commit
+    Worker->>Redis: XACK
+    Rider->>API: GET rider offers
+    API->>DB: Read unexpired pending offers
+    API-->>Rider: Offer ID and order ID
+    Rider->>API: POST offer accept
+    API->>DB: Lock order, offer and rider; validate expiry
+    API->>DB: Convert reservation to active order and assign rider
+    DB-->>API: Commit
+    API-->>Rider: Acceptance result
+```
+
+### Parallel acceptance and capacity safety
+
+```mermaid
+flowchart TD
+    A["Parallel offer acceptance requests"] --> B["Lock order row in PostgreSQL"]
+    B --> C{"READY and unassigned?"}
+    C -->|No| X["Reject: conflict"]
+    C -->|Yes| D["Lock offer and check status"]
+    D --> E{"PENDING and not expired?"}
+    E -->|No| X
+    E -->|Yes| F["Check rider and convert reservation"]
+    F --> G{"Online and capacity available?"}
+    G -->|No| X
+    G -->|Yes| H["Set offer ACCEPTED and assign rider"]
+    H --> I["Commit transaction"]
+    I --> J["Publish rider_assigned event"]
+    I --> K["Competing request sees assigned order"]
+    K --> X
+```
+
+The database also enforces a single pending offer per order and the capacity invariant `active_orders_count + reserved_orders_count <= capacity`.
+
+### Offer expiration and reassignment
+
+```mermaid
+sequenceDiagram
+    participant Relay
+    participant Redis
+    participant Worker
+    participant DB as PostgreSQL
+    participant Rider as Original rider
+    participant API as Accept API
+    Note over DB: Pending offer reaches its 30-second expiry
+    Relay->>DB: Lease due unassigned READY order
+    Relay->>Redis: Enqueue retry
+    Worker->>Redis: Read retry and nearby candidates
+    Worker->>DB: Lock order and expire overdue offer
+    Worker->>DB: Release original reservation
+    Worker->>DB: Prefer candidates not already tried
+    alt Eligible rider available
+        Worker->>DB: Reserve slot and create next offer
+    else No eligible rider
+        Note over DB: Order remains eligible for retry
+    end
+    Rider->>API: Attempt to accept expired offer
+    API->>DB: Check offer status and expiry
+    DB-->>API: Offer unavailable
+    API-->>Rider: Rejected; no assignment
+```
+
+If the candidate round is exhausted, expired offers may be cleared to allow eligible riders to be retried. Expired offers cannot be accepted.
+
+### Payment verification and idempotency
+
+```mermaid
+flowchart TD
+    A["POST /api/payments/webhook"] --> B{"Timestamp fresh and HMAC valid?"}
+    B -->|No| X["401 Unauthorized"]
+    B -->|Yes| C["Parse event and lock order"]
+    C --> D{"Order exists and amount matches?"}
+    D -->|No| Y["404 or 400"]
+    D -->|Yes| E["Insert payment event by unique event ID"]
+    E --> F{"New event?"}
+    F -->|No| G["200: idempotent replay, no duplicate effect"]
+    F -->|Yes| H{"payment.succeeded?"}
+    H -->|Yes| I["Set payment_status to PAID"]
+    H -->|No| J["Record supported event without marking paid"]
+    I --> K["Commit and acknowledge"]
+    J --> K
+    K --> L["Restaurant may accept once payment is PAID"]
+```
+
+The provider signs the timestamp plus the exact raw body; the payment handler verifies that signature. Payment state is separate from the order lifecycle; the configured evaluation deployment does not automatically accept paid orders.
+
+### Idempotent order creation
+
+```mermaid
+flowchart TD
+    A["POST /api/orders with Idempotency-Key"] --> B["Authenticate customer and validate input"]
+    B --> C["Compute payload hash"]
+    C --> D["Insert with customer-scoped unique key"]
+    D --> E{"New order?"}
+    E -->|Yes| F["201 Created"]
+    E -->|No| G["Read existing order and compare hash"]
+    G --> H{"Same payload?"}
+    H -->|Yes| I["200 OK: existing order"]
+    H -->|No| J["409 Conflict"]
+```
+
+### Rider location ingestion, live tracking and ETA
+
+```mermaid
+sequenceDiagram
+    participant Rider
+    participant API as Axum API
+    participant DB as PostgreSQL
+    participant Redis
+    participant Hub as SSE event hub
+    participant Customer
+    Customer->>API: GET order track with JWT
+    API->>DB: Authorize access and load snapshot
+    API-->>Customer: Initial SSE snapshot
+    loop Rider pings (target every 5 seconds)
+        Rider->>API: POST rider location
+        API->>DB: Update latest coordinates and last_seen_at
+        API->>Redis: GEOADD and refresh heartbeat
+        API->>DB: Load rider active orders and destinations
+        API->>API: Estimate ETA using Haversine distance
+        API->>Hub: Publish location_update per order
+        Hub-->>Customer: Order-scoped status, location and ETA
+    end
+    Note over Hub,Customer: Keepalive every 15 seconds; reconnect loads fresh snapshot
+    Note over DB,Redis: Presence sweeper marks riders offline after 60 seconds of silence and removes them from GEO
+```
+
+Before pickup the ETA target is the restaurant; after pickup it is the delivery destination. The ETA is an estimate, not a road-routing or traffic prediction.
+
+### Grounded AI support and delay classification
+
+```mermaid
+flowchart TD
+    A["POST /api/support/ask"] --> B["Authenticate caller"]
+    B --> C["Load authorized order summary"]
+    C --> D{"Order access allowed?"}
+    D -->|No| X["Reject unauthorized access"]
+    D -->|Yes| E["get_order_status: verified order facts"]
+    E --> F["classify_delay: operational reason"]
+    F --> G{"LLM configured?"}
+    G -->|No| H["Deterministic grounded fallback"]
+    G -->|Yes| I["OpenAI-compatible request with tool definition"]
+    I --> J{"Provider result available?"}
+    J -->|No| H
+    J -->|Yes| K["Return provider answer using authorized context"]
+    H --> L["Answer, tool traces, delay classification"]
+    K --> L
+```
+
+The optional LLM is prompted to use only authorized facts. The deterministic fallback works without an AI API key; provider output is not a formal hallucination guarantee.
+
+### Deployment architecture
+
+```mermaid
+flowchart TB
+    Client["API clients / Swagger UI / optional local React frontend"]
+    Eval["Evaluation simulator"]
+    Client -->|"HTTPS and SSE"| Render
+    Eval -->|"HTTPS evaluation endpoints"| Render
+    subgraph Render["Render Docker web service — SERVER_ROLE=all"]
+        API["Axum HTTP API"]
+        Workers["Relay, dispatch consumer and presence sweeper"]
+        SSE["In-process SSE hub"]
+        API --> SSE
+        Workers --> SSE
+    end
+    Render -->|"SQL transactions and migrations"| PG[("PostgreSQL")]
+    Render -->|"GEO, Streams and rate limiting"| Redis[("Redis-compatible service")]
+    API -->|"Optional HTTPS tool calls"| AI["LLM provider"]
+    CI["GitHub Actions: format, Clippy and tests"] -.->|"Repository validation"| Source["GitHub source + Dockerfile"]
+    Source -->|"Container build and deploy"| Render
+```
+
+The evaluation deployment uses one API/worker instance. Production horizontal scaling would require shared event publication for SSE across replicas.
+
 ### Concurrency and failure handling
 
 - **Idempotent orders:** a unique index on `(customer_id, idempotency_key)` protects parallel creation; a payload hash detects reuse of the same key with changed content (HTTP 409). Replaying the same request returns HTTP 200 and `idempotent-replayed: true`.
